@@ -1,0 +1,78 @@
+:root {
+  --motion-instant: 100ms;
+  --motion-fast: 150ms;
+  --motion-standard: 220ms;
+  --motion-layout: 320ms;
+  --motion-chart: 480ms;
+  --motion-enter: cubic-bezier(.22, 1, .36, 1);
+}
+button, select {
+  transition: color var(--motion-fast), background-color var(--motion-fast), border-color var(--motion-fast),
+    opacity var(--motion-fast), translate var(--motion-fast) var(--motion-enter), scale var(--motion-instant) var(--motion-enter);
+}
+@media (prefers-reduced-motion: no-preference) { button:not(:disabled):active { scale: .98; } }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  button:is(.primary, .secondary):hover:not(:disabled) { translate: 0 -1px; }
+  button:is(.primary, .secondary):active:not(:disabled) { translate: 0; }
+}
+.sidebar-nav > button, .mobile-nav > button, .record-segments > button { position: relative; isolation: isolate; }
+.nav-selection {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--color-selected);
+}
+.sidebar-nav > button[aria-current="page"], .mobile-nav > button[aria-current="page"],
+.mobile-nav > button[aria-expanded="true"] { background: transparent; }
+.record-segments > button[aria-pressed="true"] { background: transparent; box-shadow: none; }
+.record-segments .nav-selection { background: var(--color-surface); box-shadow: var(--shadow-soft); }
+@media (min-width: 801px) {
+  .shell { transition: grid-template-columns var(--motion-layout) var(--motion-enter), column-gap var(--motion-layout) var(--motion-enter); }
+  .shell[data-sidebar-open="false"] { grid-template-columns: 0px minmax(0, 1fr); column-gap: 0; }
+  .shell .sidebar { opacity: 1; transition: opacity var(--motion-fast), visibility var(--motion-layout); }
+  .shell[data-sidebar-open="false"] .sidebar { display: flex; visibility: hidden; opacity: 0; overflow: hidden; }
+  .shell .sidebar-card, .shell .sidebar-footer { min-width: 170px; }
+}
+.assistant-mark { animation: orb-drift 5.5s ease-in-out infinite; }
+@keyframes orb-drift { 50% { translate: 0 -4px; } }
+:root[data-motion-paused] :is(.assistant-mark, .send-spinner, .processing-dots) { animation-play-state: paused; }
+.composer-box { transition: outline-color var(--motion-fast), border-color var(--motion-fast); }
+.processing-dots { display: inline-block; color: var(--color-action); letter-spacing: 2px; animation: processing-pulse 1.4s ease-in-out infinite; }
+@keyframes processing-pulse { 50% { opacity: .35; } }
+.draft-check { display: inline-flex; align-items: center; gap: 7px; }
+.draft-check svg { color: var(--color-success); flex: none; }
+.bar-fill { transform-origin: left center; }
+.bar-columns .bar-fill { transform-origin: center bottom; }
+.record-drawer::backdrop { animation: backdrop-in var(--motion-standard) var(--motion-enter) both; }
+.record-drawer[data-exiting="true"]::backdrop { animation: backdrop-out var(--motion-fast) ease-in both; }
+@keyframes backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes backdrop-out { from { opacity: 1; } to { opacity: 0; } }
+.records-feedback { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+.records-feedback button { min-width: 36px; min-height: 36px; display: grid; place-items: center; border-radius: 8px; }
+.route-skeleton { display: grid; gap: 14px; }
+.route-skeleton span { display: block; border-radius: 16px; background: var(--color-secondary-surface); }
+.route-skeleton span:first-child { height: 28px; width: min(220px, 55%); }
+.route-skeleton span:last-child { height: 118px; background: var(--color-surface); }
+@media (prefers-reduced-motion: reduce) {
+  button, select, .shell, .shell .sidebar, .composer-box { transition: none; }
+  button:not(:disabled):is(:hover, :active) { translate: none; scale: none; transform: none; }
+  :is(.assistant-mark, .send-spinner, .processing-dots), .record-drawer::backdrop, .record-drawer[data-exiting="true"]::backdrop { animation: none; }
+}
+.message-content { display: flex; flex-direction: column; gap: 22px; }
+@supports (field-sizing: content) {
+  .composer-box textarea { field-sizing: content; }
+}
+
+.send-spinner { animation-name: assistant-spin; }
+@keyframes assistant-spin { to { rotate: 360deg; } }
+.mobile-nav .motion-tab:active { scale: none; }
+.discard-prompt {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 13px;
+  background: var(--color-secondary-surface);
+}
+.discard-prompt h3 { font-weight: 600; }

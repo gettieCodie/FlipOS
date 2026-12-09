@@ -1,0 +1,22 @@
+name = "flipos"
+main = "worker/index.ts"
+compatibility_date = "2026-12-08"
+workers_dev = false
+preview_urls = false
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[ai]
+binding = "AI"
+
+[[ratelimits]]
+name = "ASSISTANT_LIMIT"
+namespace_id = "1001"
+simple = { limit = 8, period = 60 }
+
+[vars]
+AI_MODEL = "@cf/meta/llama-3.1-8b-instruct"
+# Set ACCESS_TEAM and ACCESS_AUDIENCE for the owner-only Cloudflare Access application.

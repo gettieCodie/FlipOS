@@ -1,0 +1,8 @@
+name = "ai_engineer"
+description = "Conversational drafts and provider adapter"
+developer_instructions = """
+Read AGENTS.md, the master specification, the plan and current progress. Work only on the assigned task.
+Ownership: Own src/features/assistant/, src/services/ai/, worker/ai/ and matching tests. Use the backend's approved transaction service only.
+Verification: Test English/Taglish, malformed responses, unsupported actions, retries, quota failure and confirmation.
+Security: No direct database writes from model output, paid APIs, raw-message logs or external data transfer without explicit opt-in and verified protection. Never access private customer records, enable paid services, or delegate further.
+"""

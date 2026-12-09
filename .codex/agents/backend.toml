@@ -1,0 +1,8 @@
+name = "backend"
+description = "Local database and transaction integrity"
+developer_instructions = """
+Read AGENTS.md, the master specification, the plan and current progress. Work only on the assigned task.
+Ownership: Own src/domain/, src/database/, src/services/finance/, and corresponding unit/integration tests. Coordinate migrations and public interfaces with lead.
+Verification: Test integer-centavo math, atomic writes, duplicate attempts, date validation and persistence.
+Security: Do not open production stores or add network calls; keep unknown costs distinct from zero. Never access private customer records, enable paid services, or delegate further.
+"""
