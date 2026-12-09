@@ -1,12 +1,12 @@
 import type { Snapshot } from '../../database/ledger'
 import { completedSale, manilaDate, php } from '../../domain/records'
+import { inventoryAgeDays } from './inventory-aging'
 import { summarize } from './summary'
 
 const cameraBrands = [
   'Blackmagic', 'Canon', 'DJI', 'Fujifilm', 'GoPro', 'Hasselblad', 'Kodak', 'Leica',
   'Nikon', 'Olympus', 'OM System', 'Panasonic', 'Pentax', 'Ricoh', 'Sigma', 'Sony',
 ]
-const dayInMs = 86_400_000
 
 function countBy(labels: string[]) {
   const counts = new Map<string, { label: string; count: number }>()
@@ -28,9 +28,9 @@ function brandOf(name: string) {
 export function buildDashboard(snapshot: Snapshot, today = manilaDate(), start = '', end = '') {
   const inPeriod = (date: string) => (!start || date >= start) && (!end || date <= end)
   const totals = summarize(snapshot, start, end)
-  const purchases = snapshot.purchases.filter((item) => inPeriod(item.date))
-  const sales = snapshot.sales.filter(completedSale).filter((item) => inPeriod(item.date))
-  const expenses = snapshot.expenses.filter((item) => inPeriod(item.date))
+  const purchases = snapshot.purchases.filter((item) => !item.voided && inPeriod(item.date))
+  const sales = snapshot.sales.filter(completedSale).filter((item) => !item.voided && inPeriod(item.date))
+  const expenses = snapshot.expenses.filter((item) => !item.voided && inPeriod(item.date))
   const names = new Map(snapshot.purchases.map((unit) => [unit.id, unit.name]))
   const months = new Map<string, bigint>()
   const models: string[] = []
@@ -45,7 +45,7 @@ export function buildDashboard(snapshot: Snapshot, today = manilaDate(), start =
   const monthlyRevenue = [...months.keys()].sort().map((label) => ({ label, amount: months.get(label) ?? 0n }))
   const inventoryAging = ['0–30 days', '31–60 days', '61–90 days', '91+ days'].map((label) => ({ label, count: 0 }))
   for (const item of totals.available) {
-    const days = (Date.parse(today) - Date.parse(item.date)) / dayInMs
+    const days = inventoryAgeDays(item.date, today)
     const bucket = days <= 30 ? 0 : days <= 60 ? 1 : days <= 90 ? 2 : 3
     inventoryAging[bucket].count++
   }

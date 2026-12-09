@@ -1,15 +1,35 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { BellPlus } from 'lucide-react'
 import { customerWorkspace, type CustomerWorkspace } from '../../database/customer-workspace'
 import type { Reminder } from '../../domain/customers'
 import { manilaDate } from '../../domain/records'
+import type { Snapshot } from '../../database/ledger'
+import { BackupReminder } from './BackupReminder'
+import { RecordCompleteness } from './RecordCompleteness'
+import { WeeklyBriefing } from './WeeklyBriefing'
+import { DailyCheckIn } from './DailyCheckIn'
+import { InventoryAging } from './InventoryAging'
+import type { Purchase } from '../../domain/records'
 import { RecordDrawer } from '../records/RecordDrawer'
 
-export function Reminders({ workspace, onCustomer }: { workspace: CustomerWorkspace; onCustomer: (id: string) => void }) {
+export function Reminders({ workspace, onCustomer, available, onInventory, records, onAssistant, onReview, onBackup, onRecord }: {
+  workspace: CustomerWorkspace; onCustomer: (id: string) => void; available?: Purchase[]; onInventory: () => void; records?: Snapshot; onAssistant: () => void; onReview: () => void; onBackup: () => void; onRecord: (id: string) => void
+}) {
   const [editor, setEditor] = useState<Reminder | 'new'>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const today = manilaDate()
+  const [today, setToday] = useState(manilaDate)
+  useEffect(() => {
+    const refresh = () => setToday(manilaDate())
+    const timer = window.setInterval(refresh, 60_000)
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('pageshow', refresh)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('pageshow', refresh)
+    }
+  }, [])
   const customerById = new Map(workspace.customers.map((customer) => [customer.id, customer]))
   const followUps = workspace.requests.filter((request) => request.status === 'active' && request.followUp)
     .sort((a, b) => (a.followUp ?? '').localeCompare(b.followUp ?? ''))
@@ -48,6 +68,7 @@ export function Reminders({ workspace, onCustomer }: { workspace: CustomerWorksp
     <header className="page-header"><div><h1>Reminders</h1><p>Review tasks and customer follow-ups in FlipOS.</p></div>
       <button className="primary" type="button" onClick={() => open('new')}><BellPlus size={16} aria-hidden /> New reminder</button>
     </header>
+    <DailyCheckIn today={today} records={records} onAssistant={onAssistant} />
     <section className="panel">
       <h2>Tasks</h2>
       {!workspace.reminders.length && <p>No reminders yet.</p>}
@@ -74,6 +95,10 @@ export function Reminders({ workspace, onCustomer }: { workspace: CustomerWorksp
         </div>
       </li>)}</ul>
     </section>
+    <WeeklyBriefing today={today} records={records} onReview={onReview} />
+    <BackupReminder today={today} onSettings={onBackup} />
+    <RecordCompleteness records={records} onRecord={onRecord} />
+    <InventoryAging today={today} available={available} onInventory={onInventory} />
     {!editor && error && <p role="alert">{error}</p>}
     {editor && <RecordDrawer title={current ? 'Edit reminder' : 'New reminder'} description="Dates use the Manila business calendar." onClose={() => { if (!busy) setEditor(undefined) }}>
       <form onSubmit={submit}><fieldset disabled={busy}>

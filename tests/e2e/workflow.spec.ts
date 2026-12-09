@@ -35,6 +35,18 @@ test('logs a synthetic purchase, sale and expense, then reloads the dashboard', 
   await expect(page.locator('.metrics').getByText('₱25,000.45', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Inventory', exact: true }).click()
   await expect(page.getByText('Sold · ₱25,000.45')).toBeVisible()
+  await page.goto('/#records')
+  await page.getByRole('button', { name: 'View sale details for Synthetic Camera A' }).click()
+  await page.getByRole('button', { name: 'Void sale' }).click()
+  await page.getByLabel('Reason for void').fill('Synthetic sale was entered in error')
+  await page.getByRole('button', { name: 'Confirm void' }).click()
+  await expect(page.getByRole('heading', { name: 'Voided record' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('Synthetic sale was entered in error')).toBeVisible()
+  await page.getByRole('button', { name: 'Close drawer' }).click()
+  await page.getByRole('button', { name: 'Inventory', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Log sale' })).toBeEnabled()
+
 })
 
 test('filters the ledger, exports the result and follows a record back to its conversation', async ({ page }) => {

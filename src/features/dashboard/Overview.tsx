@@ -5,6 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { ArrowDownToLine, ArrowUpRight, BadgeDollarSign, CircleDollarSign, PackageCheck, ShoppingBag, Sparkles } from 'lucide-react'
 import type { Snapshot } from '../../database/ledger'
 import { php } from '../../domain/records'
+import { mondayOf } from '../../services/analytics/reporting-week'
 import { summarize } from '../../services/analytics/summary'
 import { buildDashboard } from '../../services/analytics/dashboard'
 import { readHistoricalRows } from '../../services/import-export/history'
@@ -25,12 +26,6 @@ function profitTone(value: bigint) {
 }
 
 type Period = 'all' | 'today' | 'week' | 'month' | 'year' | 'custom'
-
-function mondayOf(date: string) {
-  const day = new Date(date)
-  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7))
-  return day.toISOString().slice(0, 10)
-}
 
 function BreakdownChart({ title, entries, currency = false, columns = false, ranked = false, empty }: {
   title: string

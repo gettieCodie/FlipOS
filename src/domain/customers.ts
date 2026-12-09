@@ -20,3 +20,6 @@ export const reminderSchema = z.strictObject({
 export type Customer = z.infer<typeof customerSchema>
 export type Request = z.infer<typeof requestSchema>
 export type Reminder = z.infer<typeof reminderSchema>
+
+export const dailyCheckInSchema = z.strictObject({ id: z.iso.date(), completedAt: z.iso.datetime() })
+export type DailyCheckIn = z.infer<typeof dailyCheckInSchema>

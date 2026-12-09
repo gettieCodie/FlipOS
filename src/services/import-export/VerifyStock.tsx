@@ -1,3 +1,4 @@
+import { completedSale } from '../../domain/records'
 import { useState, type FormEvent } from 'react'
 import type { Snapshot } from '../../database/ledger'
 import { php } from '../../domain/records'
@@ -8,8 +9,8 @@ import type { HistoricalRow } from './workbook'
 export function VerifyStock({ row, records, onClose }: { row: HistoricalRow; records: Snapshot; onClose: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const sold = new Set(records.sales.map((sale) => sale.unitId))
-  const units = records.purchases.filter((unit) => unit.historical && !sold.has(unit.id) &&
+  const sold = new Set(records.sales.filter(completedSale).map((sale) => sale.unitId))
+  const units = records.purchases.filter((unit) => unit.historical && !unit.voided && !sold.has(unit.id) &&
     (row.kind !== 'purchase' || row.id === unit.historical.rowId))
 
   async function submit(event: FormEvent<HTMLFormElement>) {

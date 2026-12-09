@@ -1,7 +1,8 @@
+import { correctionAudit } from '../../domain/corrections'
 import { z } from 'zod'
-import { customerSchema, reminderSchema, requestSchema } from '../../domain/customers'
+import { dailyCheckInSchema, customerSchema, reminderSchema, requestSchema } from '../../domain/customers'
 import { reviewDecision } from '../../domain/history-review'
-import { historicalOrigin, saleOutcome } from '../../domain/records'
+import { completedSale, historicalOrigin, saleOutcome, voidAudit } from '../../domain/records'
 import { ledger } from '../../database/ledger'
 import { proposalSchema } from '../ai/contracts'
 
@@ -13,7 +14,7 @@ const cost = money.nullable()
 const name = z.string().trim().min(1).max(100)
 const origin = {
   id, date, createdAt: time, source: z.enum(['manual', 'conversation', 'historical']), historical: historicalOrigin.optional(),
-  conversationId: id.optional(), messageId: id.optional(),
+  conversationId: id.optional(), messageId: id.optional(), voided: voidAudit.optional(),
 }
 const dataset = z.strictObject({
   version: z.literal(1),
@@ -21,8 +22,10 @@ const dataset = z.strictObject({
   customers: z.array(customerSchema).optional(),
   customerRequests: z.array(requestSchema).optional(),
   reminders: z.array(reminderSchema).optional(),
-  purchases: z.array(z.strictObject({ ...origin, name, price: money, acquisitionCosts: cost, unverified: z.boolean().optional() })),
-  sales: z.array(z.strictObject({ ...origin, unitId: id.optional(), name: name.optional(), outcome: saleOutcome.optional(), price: money.nullable(), sellingCosts: cost, payment: z.enum(['paid', 'unknown']).optional(), platform: z.string().max(60).optional() })),
+  dailyCheckIns: z.array(dailyCheckInSchema).optional(),
+  recordCorrections: z.array(correctionAudit).optional(),
+  purchases: z.array(z.strictObject({ ...origin, name, price: money, acquisitionCosts: cost, askingPrice: money.min(1).optional(), unverified: z.boolean().optional() })),
+  sales: z.array(z.strictObject({ ...origin, unitId: id.optional(), activeUnitId: id.optional(), customerId: id.optional(), name: name.optional(), outcome: saleOutcome.optional(), price: money.nullable(), sellingCosts: cost, payment: z.enum(['paid', 'unknown']).optional(), platform: z.string().max(60).optional() })),
   expenses: z.array(z.strictObject({ ...origin, name, amount: money.min(1), directSaleId: id.optional() })),
   conversations: z.array(z.strictObject({ id, title: z.string().max(48), updatedAt: time })),
   messages: z.array(z.strictObject({
@@ -43,7 +46,7 @@ const envelopeSize = magic.length + saltLength + ivLength
 
 function validate(input: unknown): Archive {
   const archive = dataset.parse(input)
-  for (const rows of [archive.purchases, archive.sales, archive.expenses, archive.conversations, archive.messages, archive.drafts, archive.historicalReviews ?? [], archive.customers ?? [], archive.customerRequests ?? [], archive.reminders ?? []]) {
+  for (const rows of [archive.purchases, archive.sales, archive.expenses, archive.conversations, archive.messages, archive.drafts, archive.historicalReviews ?? [], archive.customers ?? [], archive.customerRequests ?? [], archive.reminders ?? [], archive.dailyCheckIns ?? [], archive.recordCorrections ?? []]) {
     if (new Set(rows.map((row) => row.id)).size !== rows.length) throw new Error('Duplicate archive record.')
   }
   for (const rows of [archive.purchases, archive.sales, archive.expenses]) {
@@ -56,8 +59,15 @@ function validate(input: unknown): Archive {
   if (archive.customerRequests?.some((request) => !customerIds.has(request.customerId))) {
     throw new Error('Archive contains a request without its customer.')
   }
+  if (archive.sales.some((sale) => sale.customerId && (!customerIds.has(sale.customerId) ||
+    sale.price === null || (sale.outcome && sale.outcome !== 'completed')))) {
+    throw new Error('Archive contains an invalid sale-to-customer link.')
+  }
   const units = new Map(archive.purchases.map((row) => [row.id, row]))
   const sales = new Map(archive.sales.map((row) => [row.id, row]))
+  if (archive.recordCorrections?.some((entry) => entry.kind === 'purchase' ? !units.has(entry.recordId) : !sales.has(entry.recordId))) {
+    throw new Error('Archive contains a correction without its posted record.')
+  }
   const threads = new Set(archive.conversations.map((row) => row.id))
   const messages = new Map(archive.messages.map((row) => [row.id, row]))
   const drafts = new Map(archive.drafts.map((row) => [row.id, row]))
@@ -65,11 +75,11 @@ function validate(input: unknown): Archive {
   function validMessage(conversationId?: string, messageId?: string) {
     return Boolean(conversationId && messageId && threads.has(conversationId) && messages.get(messageId)?.conversationId === conversationId)
   }
-  const linked = archive.sales.flatMap((row) => row.unitId ? [row.unitId] : [])
+  const linked = archive.sales.flatMap((row) => !row.voided && row.unitId ? [row.unitId] : [])
   if (new Set(linked).size !== linked.length ||
-      archive.sales.some((row) => row.unitId ? !units.has(row.unitId) || row.date < units.get(row.unitId)!.date || (row.outcome && row.outcome !== 'completed') || row.price === null || row.price === 0
+      archive.sales.some((row) => row.unitId ? !units.has(row.unitId) || (!row.voided && units.get(row.unitId)?.voided) || row.date < units.get(row.unitId)!.date || (row.outcome && row.outcome !== 'completed') || row.price === null || row.price === 0
         : row.source !== 'historical' || !row.name || ((!row.outcome || row.outcome === 'completed') && (row.price === null || row.price === 0))) ||
-      archive.expenses.some((row) => row.directSaleId && (!sales.has(row.directSaleId) || row.date < sales.get(row.directSaleId)!.date)) ||
+      archive.expenses.some((row) => row.directSaleId && (!sales.has(row.directSaleId) || (!row.voided && sales.get(row.directSaleId)?.voided) || row.date < sales.get(row.directSaleId)!.date)) ||
       archive.messages.some((row) => !threads.has(row.conversationId)) ||
       archive.drafts.some((row) => !validMessage(row.conversationId, row.messageId) ||
         (row.state === 'confirmed' && records[row.proposal.kind].get(row.id)?.messageId !== row.messageId)) ||
@@ -121,31 +131,33 @@ export async function decryptArchive(input: ArrayBuffer, password: string) {
 
 export async function captureLedger(database = ledger) {
   const { db } = database
-  return db.transaction('r', [db.purchases, db.sales, db.expenses, db.conversations, db.messages, db.drafts, db.historicalReviews, db.customers, db.customerRequests, db.reminders], async () => {
-    const [purchases, sales, expenses, conversations, messages, drafts, historicalReviews, customers, customerRequests, reminders] = await Promise.all([
-      db.purchases.toArray(), db.sales.toArray(), db.expenses.toArray(), db.conversations.toArray(), db.messages.toArray(), db.drafts.toArray(), db.historicalReviews.toArray(), db.customers.toArray(), db.customerRequests.toArray(), db.reminders.toArray(),
+  return db.transaction('r', [db.purchases, db.sales, db.expenses, db.conversations, db.messages, db.drafts, db.historicalReviews, db.customers, db.customerRequests, db.reminders, db.dailyCheckIns, db.recordCorrections], async () => {
+    const [purchases, sales, expenses, conversations, messages, drafts, historicalReviews, customers, customerRequests, reminders, dailyCheckIns, recordCorrections] = await Promise.all([
+      db.purchases.toArray(), db.sales.toArray(), db.expenses.toArray(), db.conversations.toArray(), db.messages.toArray(), db.drafts.toArray(), db.historicalReviews.toArray(), db.customers.toArray(), db.customerRequests.toArray(), db.reminders.toArray(), db.dailyCheckIns.toArray(), db.recordCorrections.toArray(),
     ])
     return validate({ version: 1, purchases, sales, expenses, conversations, messages, drafts, ...(historicalReviews.length ? { historicalReviews } : {}),
       ...(customers.length ? { customers } : {}), ...(customerRequests.length ? { customerRequests } : {}),
-      ...(reminders.length ? { reminders } : {}) })
+      ...(reminders.length ? { reminders } : {}), ...(dailyCheckIns.length ? { dailyCheckIns } : {}), ...(recordCorrections.length ? { recordCorrections } : {}) })
   })
 }
 
 export async function restoreLedger(input: Archive, database = ledger) {
   const data = validate(input)
   const { db } = database
-  await db.transaction('rw', [db.purchases, db.sales, db.expenses, db.conversations, db.messages, db.drafts, db.historicalReviews, db.customers, db.customerRequests, db.reminders], async () => {
-    const tables = [db.purchases, db.sales, db.expenses, db.conversations, db.messages, db.drafts, db.historicalReviews, db.customers, db.customerRequests, db.reminders]
+  await db.transaction('rw', [db.purchases, db.sales, db.expenses, db.conversations, db.messages, db.drafts, db.historicalReviews, db.customers, db.customerRequests, db.reminders, db.dailyCheckIns, db.recordCorrections], async () => {
+    const tables = [db.purchases, db.sales, db.expenses, db.conversations, db.messages, db.drafts, db.historicalReviews, db.customers, db.customerRequests, db.reminders, db.dailyCheckIns, db.recordCorrections]
     if ((await Promise.all(tables.map((table) => table.count()))).some(Boolean)) {
       throw new Error('Restore is only available in an empty workspace. Open a separate browser profile to avoid overwriting existing records.')
     }
     await Promise.all([
       db.purchases.bulkAdd(data.purchases.map((purchase) => purchase.source === 'historical' && purchase.unverified === undefined
-        ? { ...purchase, unverified: true } : purchase)), db.sales.bulkAdd(data.sales), db.expenses.bulkAdd(data.expenses),
+        ? { ...purchase, unverified: true } : purchase)), db.sales.bulkAdd(data.sales.map((sale) => ({ ...sale, activeUnitId: completedSale(sale) ? sale.unitId : undefined }))), db.expenses.bulkAdd(data.expenses),
       db.conversations.bulkAdd(data.conversations), db.messages.bulkAdd(data.messages.map((message) =>
         message.status === 'processing' ? { ...message, status: 'pending', attempt: undefined } : message)),
       db.drafts.bulkAdd(data.drafts), db.historicalReviews.bulkAdd(data.historicalReviews ?? []),
       db.customers.bulkAdd(data.customers ?? []), db.customerRequests.bulkAdd(data.customerRequests ?? []), db.reminders.bulkAdd(data.reminders ?? []),
+      db.dailyCheckIns.bulkAdd(data.dailyCheckIns ?? []),
+      db.recordCorrections.bulkAdd(data.recordCorrections ?? []),
     ])
   })
 }

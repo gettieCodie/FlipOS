@@ -18,8 +18,8 @@ export function ReconcileMatch({ row, rows, records, onClose }: {
   const purchaseSources = fromSource('purchase', row.candidatePurchaseId)
   const sale = records.sales.find((record) => saleSources.some((original) => original.id === record.historical?.rowId))
   const proposed = records.purchases.find((record) => purchaseSources.some((original) => original.id === record.historical?.rowId))
-  const occupied = new Set(records.sales.filter((record) => record.id !== sale?.id).map((record) => record.unitId))
-  const units = records.purchases.filter((unit) => sale && unit.date <= sale.date && !occupied.has(unit.id) && (!sale.unitId || sale.unitId === unit.id) &&
+  const occupied = new Set(records.sales.filter(completedSale).filter((record) => record.id !== sale?.id).map((record) => record.unitId))
+  const units = records.purchases.filter((unit) => !unit.voided && sale && unit.date <= sale.date && !occupied.has(unit.id) && (!sale.unitId || sale.unitId === unit.id) &&
     (unit.id === selection || [unit.name, unit.id, unit.historical?.file ?? ''].some((value) =>
       value.toLowerCase().includes(search.trim().toLowerCase()))))
   const selected = records.purchases.find(({ id }) => id === selection)
@@ -69,7 +69,7 @@ export function ReconcileMatch({ row, rows, records, onClose }: {
       </select></label>
       {selected && sale && completedSale(sale) && <p>Recorded revenue will not change. Projected contribution after known direct costs: {
         php(BigInt(sale.price) - BigInt(acquisitionCost(selected)) - BigInt(sale.sellingCosts ?? 0) -
-          records.expenses.filter((expense) => expense.directSaleId === sale.id).reduce((total, expense) => total + BigInt(expense.amount), 0n))
+          records.expenses.filter((expense) => !expense.voided && expense.directSaleId === sale.id).reduce((total, expense) => total + BigInt(expense.amount), 0n))
       }. {selected.acquisitionCosts === null || sale.sellingCosts === null ? 'Some costs are unknown; this is partial.' : 'Operating expenses are not included.'}</p>}
     </>}
     <div className="flex flex-wrap gap-2">

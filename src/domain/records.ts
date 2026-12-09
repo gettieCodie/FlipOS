@@ -6,6 +6,7 @@ const amount = z.string().trim().regex(/^\d{1,9}(\.\d{1,2})?$/, 'Use pesos with 
     return Number(pesos) * 100 + Number(centavos.padEnd(2, '0'))
   })
 const positiveAmount = amount.refine((value) => value > 0, 'Enter an amount greater than zero.')
+export const askingPriceInput = z.union([z.literal('').transform(() => undefined), positiveAmount])
 const optionalCost = z.union([z.literal('').transform(() => null), amount])
 
 export function manilaDate(now = new Date()): string {
@@ -33,12 +34,14 @@ export const historicalOrigin = z.strictObject({
 })
 export type HistoricalOrigin = z.infer<typeof historicalOrigin>
 
-type Metadata = { createdAt: string; source: 'manual' | 'conversation' | 'historical'; historical?: HistoricalOrigin; conversationId?: string; messageId?: string }
+export const voidAudit = z.strictObject({ at: z.iso.datetime(), reason: z.string().trim().min(1).max(500) })
+
+type Metadata = { createdAt: string; source: 'manual' | 'conversation' | 'historical'; historical?: HistoricalOrigin; conversationId?: string; messageId?: string; voided?: z.infer<typeof voidAudit> }
 export const saleOutcome = z.enum(["completed", "failed", "pending", "swap"])
 export const completedSale = (sale: Sale): sale is Sale & { price: number } =>
-  (!sale.outcome || sale.outcome === "completed") && sale.price !== null
-export type Purchase = z.output<typeof purchaseInput> & Metadata & { unverified?: boolean }
-export type Sale = Omit<z.output<typeof saleInput>, "unitId" | "price"> & Metadata & { unitId?: string; price: number | null; name?: string; outcome?: z.infer<typeof saleOutcome> }
+  (!sale.voided && (!sale.outcome || sale.outcome === "completed")) && sale.price !== null
+export type Purchase = z.output<typeof purchaseInput> & Metadata & { unverified?: boolean; askingPrice?: number }
+export type Sale = Omit<z.output<typeof saleInput>, "unitId" | "price"> & Metadata & { unitId?: string; activeUnitId?: string; customerId?: string; price: number | null; name?: string; outcome?: z.infer<typeof saleOutcome> }
 export type Expense = z.output<typeof expenseInput> & Metadata
 
 export const acquisitionCost = (purchase: Purchase) =>

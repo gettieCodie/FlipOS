@@ -4,8 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ArrowDownLeft, ArrowUpRight, ChevronRight, Download, Info, Plus, ReceiptText, Search, ShoppingBag, Sparkles, X } from 'lucide-react'
 import { ledger, type Snapshot } from '../../database/ledger'
-import { php, type Expense, type Purchase } from '../../domain/records'
+import { customerWorkspace } from '../../database/customer-workspace'
+import { completedSale, php, type Expense, type Purchase, type Sale } from '../../domain/records'
 import { EntryForm, type EntryKind } from './EntryForm'
+import { VoidRecord } from './VoidRecord'
+import { RecordCorrections } from './RecordCorrections'
 import { RecordDrawer } from './RecordDrawer'
 import './records.css'
 
@@ -50,11 +53,11 @@ function sourceLabel(row: LedgerRow) {
 
 function exportRows(rows: LedgerRow[]) {
   const cells = [
-    ['Transaction', 'Type', 'Date', 'Amount (PHP)', 'Source', 'Record ID', 'Sale outcome'],
+    ['Transaction', 'Type', 'Date', 'Amount (PHP)', 'Source', 'Record ID', 'Sale outcome', 'Record status'],
     ...rows.map((row) => [
       row.name, types[row.kind].label, row.record.date,
       row.amount === null ? '' : (BigInt(row.amount) / 100n).toString() + '.' + String(row.amount % 100).padStart(2, '0'),
-      sourceLabel(row), row.record.id, row.kind === 'sale' ? row.record.outcome ?? 'completed' : '',
+      sourceLabel(row), row.record.id, row.kind === 'sale' ? row.record.outcome ?? 'completed' : '', row.record.voided ? 'Voided' : 'Posted',
     ]),
   ]
   const csv = cells.map((line) => line.map((value) => {
@@ -67,6 +70,43 @@ function exportRows(rows: LedgerRow[]) {
   link.download = 'flipos-records.csv'
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function SaleCustomer({ sale }: { sale: Sale }) {
+  const customers = useLiveQuery(async () => {
+    try { return { rows: await ledger.db.customers.orderBy('name').toArray() } }
+    catch { return { error: true } }
+  }, [])
+  const [busy, setBusy] = useState(false)
+  const [feedback, setFeedback] = useState<{ message: string; error?: boolean }>()
+  if (!customers) return <p role="status">Loading customer links...</p>
+  if (customers.error) return <p role="alert">Could not load local customers.</p>
+  if (!customers.rows?.length) return <p>Add a customer in Customers before linking this sale.</p>
+  return <section className="record-audit">
+    <h3>Customer</h3>
+    <form key={sale.customerId ?? ''} onSubmit={async (event) => {
+      event.preventDefault()
+      if (busy) return
+      const value = new FormData(event.currentTarget).get('customer')
+      setBusy(true)
+      setFeedback(undefined)
+      try {
+        await customerWorkspace.assignSale(sale.id, typeof value === 'string' && value ? value : undefined, sale.customerId)
+        setFeedback({ message: value ? 'Customer link saved.' : 'Customer link removed.' })
+      } catch (cause) {
+        setFeedback({ message: cause instanceof Error ? cause.message : 'Could not save the customer link.', error: true })
+      } finally { setBusy(false) }
+    }}>
+      <fieldset disabled={busy}>
+        <label>Sale customer<select name="customer" defaultValue={sale.customerId ?? ''}>
+          <option value="">No customer linked</option>
+          {customers.rows.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}{customer.platform ? ' / ' + customer.platform : ''}</option>)}
+        </select></label>
+        <button className="secondary" type="submit">Save customer link</button>
+      </fieldset>
+    </form>
+    {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
+  </section>
 }
 
 function RecordDetails({ row, onClose, onOpenConversation }: {
@@ -98,6 +138,10 @@ function RecordDetails({ row, onClose, onOpenConversation }: {
       </dd></div>}
       <div><dt>Recorded</dt><dd><time dateTime={record.createdAt}>{new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(new Date(record.createdAt))}</time></dd></div>
     </dl>
+    {row.kind === 'sale' && completedSale(row.record) && <SaleCustomer sale={row.record} />}
+    {row.kind === 'purchase' && !row.record.voided && <RecordCorrections kind="purchase" record={row.record} />}
+    {row.kind === 'sale' && completedSale(row.record) && <RecordCorrections kind="sale" record={row.record} />}
+    <VoidRecord kind={row.kind} record={record} />
     {draft?.state === 'confirmed' && <section className="record-audit">
       <h3>Audit history</h3><p>Conversation draft confirmed and posted.</p>
     </section>}
@@ -269,7 +313,7 @@ export function RecordsPage({ records, available, revenue, purchaseSpending, tod
               variants: fadeIn, initial: 'hidden', animate: 'shown',
             } : {})}>
               <td className="ledger-name"><div><span className="record-icon" data-kind={row.kind}><Icon size={17} aria-hidden /></span>
-                <span><strong>{row.name}</strong><small>{sourceLabel(row)}{row.kind === 'sale' && row.record.outcome ? ' / ' + row.record.outcome : ''}</small></span></div></td>
+                <span><strong>{row.name}</strong><small>{sourceLabel(row)}{row.record.voided ? ' / Voided' : ''}{row.kind === 'sale' && row.record.outcome ? ' / ' + row.record.outcome : ''}</small></span></div></td>
               <td className="ledger-type"><span data-kind={row.kind}>{label}</span></td>
               <td className="ledger-date"><time dateTime={record.date}>{formatDate(record.date)}</time></td>
               <td className="ledger-amount">{row.amount === null ? 'Amount unknown' : php(row.amount)}</td>

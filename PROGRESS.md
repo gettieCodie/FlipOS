@@ -214,3 +214,72 @@ No private customer records were accessed and no service was provisioned. This i
 - Added dated tasks with Manila due labels, completion and reopening, plus a single follow-up action sourced directly from the request. Ledger schema v5 adds the local stores, and encrypted backup and restore retain them.
 - Remaining: link purchases to customers, add price-aware matching when sale listings have asking prices, and build scheduled automations. No external service or private dataset was used.
 - Verification: 30 unit/integration tests and 18 browser tests passed using synthetic data. After the customer deep-link refinement, lint and production build passed again, along with the 4 targeted customer/reminder and backup tests on desktop and mobile Chromium.
+
+## Customer purchase history
+
+- Reviewed project guidance, the existing implementation and tests, and the clean tracked working tree before continuing the next local task.
+- Completed sales can be explicitly linked, reassigned, or unlinked in the Business Records drawer; customer purchase history opens the original sale. Links are local, never inferred, and never alter amounts, outcomes, or stock links.
+- An atomic, compare-before-write update validates the customer and completed sale, and rejects stale edits. An optional sale field preserves IndexedDB compatibility; old backups remain readable and new archives validate and restore customer links.
+- Verification: lint, TypeScript, production build, 30 unit/integration tests, and the targeted customer workflow in desktop and mobile Chromium passed. Synthetic coverage verified missing customers, stale updates, unchanged sale fields, unlinking, backup/restore, and a purchase-history link after reload.
+- Next task: capture an explicit asking price on available inventory and use it to assess request budgets without using acquisition cost as a price. Scheduled automations, live inference configuration, and sanitized workbook regression verification remain open.
+
+## Inventory asking prices and budget matching
+
+- Available verified units now have an optional asking price, editable or clearable from Inventory. The ledger validates a positive integer-centavo value, rejects sold/unverified units and stale updates atomically, and leaves acquisition costs, recorded sale prices, and analytics unchanged.
+- Customer demand matching compares recorded asking prices to inclusive budget bounds. Unknown prices remain possible but explicitly show that the budget has not been verified. Whole-term model matching avoids false matches such as X-T1 against X-T100. Condition still requires manual verification.
+- Existing records and archives remain compatible; no IndexedDB migration was required. New archives retain asking prices on each unit.
+- Verified: lint, type checking, production build, 30 unit/integration tests, and 4 targeted desktop/mobile Chromium tests covering inventory price entry, matching, customer workflow, and backup. Synthetic tests also verify price boundaries, invalid prices, stale edits, and archive recovery.
+- Next: add local, in-app reminder automation, starting with inventory aging. Condition-aware matching, background notifications, live inference verification, and private workbook regression remain open.
+
+## In-app inventory aging reminders
+
+- Reminders now lists verified available units that reached a configurable 30-, 60-, or 90-day milestone (defaults). Each unit appears once at its highest reached threshold. The app derives alerts from current stock and Manila calendar dates; it does not create duplicate tasks or alter inventory, record prices, or change dashboard reporting buckets.
+- Thresholds are validated and stored as browser-local preferences, with no IndexedDB migration. The in-app view refreshes while open or when returning to it. Threshold preferences are not in encrypted backups and there are no background notifications.
+- Verification: 31 unit/integration tests, lint, type checking, and the production build passed. The aging test covers inclusive boundaries, highest milestone, and invalid thresholds. All four targeted desktop/mobile Chromium tests passed, including persisted custom thresholds after reload. The reminder browser test now waits for the persisted list update before reloading.
+- Next task: add an in-app daily business check-in with a Manila-date completion marker. Weekly briefings, backup reminders, live inference verification, and sanitized workbook regression remain open.
+
+## In-app daily business check-in
+
+- Added a Reminders panel summarizing purchases, completed sales, recorded revenue, and expenses logged on the current Manila business date. It uses the existing ledger summary and links to chat for missing activity. Checking in does not post transactions.
+- IndexedDB v6 adds one completion marker per business date. Repeated or concurrent completion is idempotent, and stale clicks cannot mark a different day complete. Encrypted backups include markers; older databases and backups remain compatible.
+- Reminders now shares a single refreshed Manila date with check-ins, inventory aging, and due labels. No background scheduler or notification was added.
+- Next task: an in-app weekly business briefing. Backup reminders, physical-device checks, live inference, and sanitized workbook regression remain open.
+- Verified with synthetic data: lint, type checking, production build, 31 unit/integration tests and 8 targeted desktop/mobile Chromium tests passed. Tests covered concurrent completion, encrypted archive recovery, persistence after reload, and Manila midnight rollover while the page stays open.
+
+## In-app weekly business briefing
+
+- Added a Reminders briefing with this Manila week to date and last completed Monday-Sunday week. It reuses ledger calculations for sales, revenue, purchase spending, known costs, profit after known costs, and cost coverage. Verified stock and review issues are explicitly current workspace totals rather than historical snapshots.
+- Reused the Overview week calculation and extracted shared Review Center status calculation. Fixed the defect where sold historical units still appeared to need current-stock verification.
+- No database schema, financial rules, or background scheduling changed. Verified with synthetic data: 33 unit/integration tests, 10 targeted desktop/mobile Chromium tests, lint, types, and production build passed. Coverage includes year-boundary weeks, sold historical stock, period switching, and Review Center navigation.
+- Next task: in-app backup recency reminders. Scheduled delivery, physical-device checks, live inference, and sanitized workbook reconciliation remain open.
+
+## In-app backup recency reminder
+
+- Reminders now displays missing, recent, or due backup status, with a Settings link. Backups become due after seven Manila calendar days. Existing valid browser-local dates are reused; invalid or future dates do not suppress the reminder.
+- Fixed the backup screen to use the same Manila date for the filename and recency marker. Failure to remember the local marker no longer masquerades as failed encryption/download preparation. No storage schema or archive format changed, and the marker confirms preparation, not file retention.
+- Verified: 34 unit/integration tests, 8 targeted desktop/mobile Chromium tests, lint, type checking via the production build, and the build passed. Tests covered missing and invalid dates, six-versus-seven-day boundaries, download status changes, and restoring the same synthetic archive.
+- Next task: ongoing record-completeness prompts for posted activity. Historical staging backup, physical-device verification, live inference, and sanitized workbook checks remain open. There are no background notifications.
+
+## Posted-record completeness prompts
+
+- Reminders derives one prompt per incomplete posted purchase or completed sale and links to its original Business Records drawer. It flags unknown acquisition and selling costs, missing verified links, and unconfirmed payment/platform details. Explicit zero costs are valid; non-completed sales do not generate completed-sale prompts.
+- Prompts are recalculated from the current ledger, with no duplicate stored tasks, schema migration, transaction edits, or changes to financial rules. Historical staging issues remain separate in Review Center.
+- Verified: 35 unit/integration tests, 6 targeted desktop/mobile Chromium tests, lint, types, and production build passed. Synthetic checks covered grouping, unknown versus zero, sale outcome handling, and opening the original record from the prompt.
+- Next task: audited corrections for posted records so verified missing details can be filled without overwriting their history. No background notifications or live inference changes were added.
+
+## Audited corrections for posted details
+
+- Purchase and completed-sale drawers now allow corrections to additional acquisition costs, direct selling costs, payment status, and sales platform. The user supplies a reason. Blank costs remain unknown. Base amounts, dates, sale outcome, and inventory links are unchanged.
+- IndexedDB schema v7 adds a correction audit store. Current detail values and their before-and-after audit entry update atomically; stale writes are rejected and no-op saves create no history. Record history and encrypted backups retain the edits and their reasons. Old backups remain valid.
+- The posted-record prompt clears when its last missing detail is filled. The existing profit calculations use corrected costs without changing revenue recognition or adding payment records.
+- Verified: 36 unit/integration tests, 8 targeted desktop/mobile Chromium tests, lint, type checking and production build passed. Synthetic coverage includes validation, stale and no-op saves, recalculation, audit restoration, and correcting an unknown cost to zero from Reminders.
+- Next task: audited voids and reversals for committed transactions. Corrections to base amounts, dates, outcomes, and inventory links are outside this detail-correction workflow. No private data was used.
+
+## Audited voids for erroneous posted transactions
+
+- Business Records can void posted purchases, sales, and expenses with an explicit reason. Original dates, amounts, and unit links remain visible; the void reason and timestamp survive reload and encrypted backup/restore. Reports exclude the erroneous entry for its original period. This is not a cash refund or a physical-return workflow.
+- Ledger schema v8 indexes active sale assignments separately from preserved unit history. Voids are idempotent, release verified inventory for resale, and reject dependency conflicts such as a purchase with an active sale or a sale with active linked expenses. Legacy links migrate to the unique active index and old archives rebuild it on restore.
+- Updated stock selection, reconciliation, demand-facing availability, dashboards, and completeness prompts to exclude voided records where applicable. Historical source references are retained. Fixed an existing desktop drawer sizing defect exposed by the longer void form: the confirmation now remains scrollable within the viewport.
+- Verified 38 synthetic unit/integration tests, including old-index migration, concurrent void and resale, linked-expense protection, report recalculation, and archive recovery.
+- Next task: model actual returns and refunds separately from voids, with an explicit cash/payment treatment and verified handling of returned stock. Existing linked expenses are not silently voided or moved.
+- Lint, type checking, production build, and all 22 desktop/mobile Chromium browser tests passed after fixing the drawer viewport bug. The browser workflow checks that the void reason survives reload and the released unit is available to sell.

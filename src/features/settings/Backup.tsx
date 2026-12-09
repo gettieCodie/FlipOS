@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react'
 import { Download, ShieldCheck } from 'lucide-react'
 import { manilaDate } from '../../domain/records'
+import { readBackupDate, rememberBackupDate } from '../../services/backup/recency'
 import { captureLedger, decryptArchive, encryptArchive, maxBackupBytes, restoreLedger, type Archive } from '../../services/backup/archive'
 
 export function Backup() {
   const [preview, setPreview] = useState<Archive>()
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<{ text: string; error: boolean }>()
-  const [last, setLast] = useState(() => localStorage.getItem('flipos-last-backup'))
+  const [last, setLast] = useState(() => readBackupDate().date)
 
   async function run(action: () => Promise<void>) {
     setBusy(true)
@@ -23,17 +24,18 @@ export function Backup() {
     const password = String(new FormData(form).get('password'))
     void run(async () => {
       const bytes = await encryptArchive(await captureLedger(), password)
+      const date = manilaDate()
       const objectUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
       const link = document.createElement('a')
       link.href = objectUrl
-      link.download = `flipos-${manilaDate()}.backup`
+      link.download = `flipos-${date}.backup`
       link.click()
       setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
-      const date = manilaDate()
-      localStorage.setItem('flipos-last-backup', date)
-      setLast(date)
+      const remembered = rememberBackupDate(date)
+      if (remembered) setLast(date)
       form.reset()
-      setFeedback({ text: 'Encrypted backup prepared. Keep the file and password somewhere safe.', error: false })
+      setFeedback({ text: remembered ? 'Encrypted backup prepared. Keep the file and password somewhere safe.'
+        : 'Encrypted backup prepared, but this browser could not remember the backup date.', error: false })
     })
   }
 

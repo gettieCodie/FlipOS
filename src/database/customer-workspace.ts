@@ -1,5 +1,7 @@
+import { z } from 'zod'
+import { completedSale, manilaDate } from '../domain/records'
 import { ledger, type createLedger } from './ledger'
-import { customerSchema, reminderSchema, requestSchema } from '../domain/customers'
+import { dailyCheckInSchema, customerSchema, reminderSchema, requestSchema } from '../domain/customers'
 
 export function createCustomerWorkspace({ db }: ReturnType<typeof createLedger>) {
   return {
@@ -11,6 +13,17 @@ export function createCustomerWorkspace({ db }: ReturnType<typeof createLedger>)
           db.reminders.orderBy('due').toArray(),
         ])
         return { customers, requests, reminders }
+      })
+    },
+    async assignSale(saleId: string, customerId: string | undefined, expectedCustomerId: string | undefined) {
+      await db.transaction('rw', db.sales, db.customers, async () => {
+        const sale = await db.sales.get(z.uuid().parse(saleId))
+        if (!sale || !completedSale(sale)) throw new Error('Choose a completed sale.')
+        if (sale.customerId !== expectedCustomerId) throw new Error('The customer link changed. Review the current link before saving.')
+        if (customerId !== undefined && !await db.customers.get(z.uuid().parse(customerId))) {
+          throw new Error('Choose an existing customer.')
+        }
+        await db.sales.update(sale.id, { customerId })
       })
     },
     async saveCustomer(input: unknown) {
@@ -30,6 +43,15 @@ export function createCustomerWorkspace({ db }: ReturnType<typeof createLedger>)
           throw new Error('This follow-up changed. Review the current request.')
         }
         await db.customerRequests.update(id, { followUp: null })
+      })
+    },
+    async completeCheckIn(date: string) {
+      await db.transaction('rw', db.dailyCheckIns, async () => {
+        const now = new Date()
+        if (date !== manilaDate(now)) throw new Error('The Manila business day changed. Review the new check-in.')
+        if (!await db.dailyCheckIns.get(date)) {
+          await db.dailyCheckIns.add(dailyCheckInSchema.parse({ id: date, completedAt: now.toISOString() }))
+        }
       })
     },
     async saveReminder(input: unknown) {

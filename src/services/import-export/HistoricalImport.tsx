@@ -3,17 +3,17 @@ import { toastTransition } from '../../lib/motion'
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ledger, type Snapshot } from '../../database/ledger'
-import { completedSale, php } from '../../domain/records'
+import { php } from '../../domain/records'
 import { summarize } from '../analytics/summary'
 import { RecordDrawer } from '../../features/records/RecordDrawer'
 import { ReviewApproval } from './ReviewApproval'
 import { VerifyStock } from './VerifyStock'
 import { ReconcileMatch } from './ReconcileMatch'
 import { historyRepository } from './history'
-import { readyForBatch, reviewedPosting, withReview } from './post-reviewed'
+import { readyForBatch, reviewedPosting } from './post-reviewed'
 import { readWorkbook, type HistoricalRow, type ImportPreview } from './workbook'
 
-const isTransaction = (row: HistoricalRow) => ['purchase', 'sale', 'expense'].includes(row.kind)
+import { buildReviewState, isTransaction } from './review-state'
 type Preview = { batch: ImportPreview; rows: Awaited<ReturnType<typeof historyRepository.inspect>> }
 
 export default function HistoricalImport({ records, onOpenRecord }: { records?: Snapshot; onOpenRecord: (id: string) => void }) {
@@ -42,43 +42,11 @@ export default function HistoricalImport({ records, onOpenRecord }: { records?: 
   const [error, setError] = useState('')
 
   const originals = saved?.rows ?? []
-  const decisions = new Map(saved?.decisions?.map((decision) => [decision.id, decision]))
-  const rows = originals.map((row) => withReview(row, decisions.get(row.id)))
-  const posted = new Map([...(records?.purchases ?? []), ...(records?.sales ?? []), ...(records?.expenses ?? [])]
-    .flatMap((record) => record.historical ? [[record.historical.key, record] as const] : []))
-  const prior = (row: HistoricalRow) => posted.get(row.identity ?? row.id)
-  const identities = new Map<string, number>()
-  for (const row of rows) {
-    if (row.identity && decisions.get(row.id)?.disposition !== 'discarded') identities.set(row.identity, (identities.get(row.identity) ?? 0) + 1)
-  }
-
-  const purchaseNames = new Map(records?.purchases.map(({ id, name }) => [id, name]))
-  const signature = (kind: string, name: string | undefined, date: string, amount: number | null) =>
-    JSON.stringify([kind, name?.trim().toLowerCase(), date, amount])
-  const manualSignatures = new Set([
-    ...(records?.purchases ?? []).filter((row) => !row.historical).map((row) => signature('purchase', row.name, row.date, row.price)),
-    ...(records?.sales ?? []).filter((row) => !row.historical).map((row) => signature('sale', purchaseNames.get(row.unitId ?? ''), row.date, row.price)),
-    ...(records?.expenses ?? []).filter((row) => !row.historical).map((row) => signature('expense', row.name, row.date, row.amount)),
-  ])
-  const resemblesExisting = (row: HistoricalRow) => Boolean(row.item && row.date &&
-    manualSignatures.has(signature(row.kind, row.item, row.date, row.amount)))
-
-  function state(row: HistoricalRow) {
-    if (prior(row)?.historical?.rowId === row.id) return 'Imported'
-    if (decisions.get(row.id)?.disposition === 'discarded') return 'Discarded'
-    if (decisions.get(row.id)?.disposition === 'skipped') return 'Skipped'
-    if (resemblesExisting(row) || prior(row) || (row.identity && (identities.get(row.identity) ?? 0) > 1)) return 'Potential duplicate'
-    if (decisions.get(row.id)?.disposition === 'failed') return 'Failed'
-    return readyForBatch(row) ? 'Ready to import' : 'Requires review'
-  }
+  const { decisions, rows, prior, resemblesExisting, state, needsReconciliation, needsAttention } =
+    buildReviewState(originals, saved?.decisions ?? [], records)
 
   const inBatch = rows.filter((row) => !batch || row.sourceFile === batch)
   const eligible = inBatch.filter((row) => state(row) === 'Ready to import' || (state(row) === 'Failed' && readyForBatch(row)))
-  const unresolvedSales = new Set(records?.sales.filter((sale) => completedSale(sale) && !sale.unitId).map((sale) => sale.id))
-  const unverifiedUnits = new Set(records?.purchases.filter((purchase) => purchase.unverified).map((purchase) => purchase.id))
-  const needsReconciliation = (row: HistoricalRow) => !isTransaction(row) ||
-    (row.kind === 'purchase' && state(row) === 'Imported' && (unverifiedUnits.has(prior(row)?.id ?? '') || decisions.get(row.id)?.match === 'resolved')) ||
-    (row.kind === 'sale' && state(row) === 'Imported' && (unresolvedSales.has(prior(row)?.id ?? '') || decisions.get(row.id)?.match === 'resolved'))
   const displayedState = (row: HistoricalRow) => tab === 'import' ? state(row) : decisions.get(row.id)?.match ?? 'unresolved'
   const filtered = inBatch.filter((row) => (tab === 'import' ? isTransaction(row) : needsReconciliation(row)) &&
     (filter === 'all' || row.kind === filter) && (!stateFilter || displayedState(row) === stateFilter) &&
@@ -95,8 +63,8 @@ export default function HistoricalImport({ records, onOpenRecord }: { records?: 
   const stagedIds = new Set(inBatch.map(({ id }) => id))
   const inPostedBatch = (record: { historical?: { rowId: string } }) =>
     Boolean(record.historical && stagedIds.has(record.historical.rowId))
-  const batchPurchases = records?.purchases.filter(inPostedBatch) ?? []
-  const batchSales = records?.sales.filter(inPostedBatch) ?? []
+  const batchPurchases = records?.purchases.filter((record) => !record.voided && inPostedBatch(record)) ?? []
+  const batchSales = records?.sales.filter((record) => !record.voided && inPostedBatch(record)) ?? []
   const batchSaleIds = new Set(batchSales.map(({ id }) => id))
   const batchMetrics = records && summarize({
     purchases: records.purchases,
@@ -104,9 +72,7 @@ export default function HistoricalImport({ records, onOpenRecord }: { records?: 
     expenses: records.expenses.filter((expense) => inPostedBatch(expense) ||
       (expense.directSaleId && batchSaleIds.has(expense.directSaleId))),
   })
-  const attentionCount = inBatch.filter((row) =>
-    (isTransaction(row) && ['Requires review', 'Potential duplicate', 'Failed'].includes(state(row))) ||
-    (needsReconciliation(row) && !decisions.get(row.id)?.match)).length
+  const attentionCount = inBatch.filter(needsAttention).length
 
   async function run(action: () => Promise<void>) {
     if (busy) return

@@ -1,3 +1,4 @@
+import { AskingPrice } from '../features/inventory/AskingPrice'
 import { Customers } from '../features/customers/Customers'
 import { Reminders } from '../features/reminders/Reminders'
 import { customerWorkspace } from '../database/customer-workspace'
@@ -272,7 +273,8 @@ export function App() {
                       <div><strong>{unit.name}</strong><small title={unit.id}>{unit.id.slice(0, 8)} · Acquired {unit.date}</small></div>
                       <div><strong>{php(acquisitionCost(unit))}</strong>
                         {unit.acquisitionCosts === null && <small>Known acquisition cost</small>}
-                        <small className="inventory-status" data-available={!sale && !unit.unverified}>{sale ? `Sold · ${php(sale.price)}` : unit.unverified ? 'Unverified historical stock' : 'Available'}</small></div>
+                        <small className="inventory-status" data-available={!unit.voided && !sale && !unit.unverified}>{unit.voided ? 'Voided' : sale ? `Sold · ${php(sale.price)}` : unit.unverified ? 'Unverified historical stock' : 'Available'}</small>
+                        {!unit.voided && !sale && !unit.unverified && <AskingPrice unit={unit} />}</div>
                     </li>
                   })}</ul>}
               </section>
@@ -301,8 +303,8 @@ export function App() {
           {(section === 'customers' || section === 'reminders') && customerData?.error &&
             <p role="alert">Could not open the local customer workspace.</p>}
           {section === 'customers' && customerData?.data && <Customers workspace={customerData.data}
-            available={totals?.available ?? []} customerId={customerId} />}
-          {section === 'reminders' && customerData?.data && <Reminders workspace={customerData.data}
+            available={totals?.available ?? []} units={records?.purchases ?? []} sales={records?.sales ?? []} customerId={customerId} onOpenSale={(id) => navigate('records', id)} />}
+          {section === 'reminders' && customerData?.data && <Reminders onRecord={(id) => navigate('records', id)} onBackup={() => navigate('settings')} onReview={() => navigate('review')} workspace={customerData.data} records={records} onAssistant={() => navigate('assistant', conversationId ?? undefined)} available={totals?.available} onInventory={() => navigate('inventory')}
             onCustomer={(id) => navigate('customers', id)} />}
           {section === 'settings' && (
             <>

@@ -69,7 +69,7 @@ export function EntryForm({ kind, available, today, onCancel, onSaved }: {
       onSaved(`${isExpense ? 'Operating expense' : isSale ? 'Sale' : 'Purchase'} saved.`)
     } catch (error) {
       const message = error instanceof ZodError ? error.issues[0]?.message :
-        error instanceof Error && ['This unit is already sold.', 'This inventory unit no longer exists.', 'A sale cannot predate its purchase.'].includes(error.message)
+        error instanceof Error && ['This unit is already sold.', 'This inventory unit no longer exists.', 'This inventory unit was voided.', 'A sale cannot predate its purchase.'].includes(error.message)
           ? error.message : undefined
       setFeedback(message ?? 'Could not save the record. Check local storage and try again.')
     } finally {

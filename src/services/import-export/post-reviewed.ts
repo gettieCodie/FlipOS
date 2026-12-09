@@ -131,11 +131,11 @@ export function createReviewedPosting(database: ReturnType<typeof createLedger>,
       }
       const sale = await db.sales.get(saleId)
       const unit = await db.purchases.get(unitId)
-      if (!sale?.historical || !sourceRows.some((row) => row.id === sale.historical?.rowId) || !completedSale(sale) || !unit || sale.date < unit.date) throw new Error('Choose a completed historical sale and a valid earlier purchase.')
+      if (!sale?.historical || !sourceRows.some((row) => row.id === sale.historical?.rowId) || !completedSale(sale) || !unit || unit.voided || sale.date < unit.date) throw new Error('Choose a completed historical sale and a valid earlier purchase.')
       if (sale.unitId && sale.unitId !== unitId) throw new Error('This sale already has a verified unit.')
-      const assigned = await db.sales.get({ unitId })
+      const assigned = await db.sales.get({ activeUnitId: unitId })
       if (assigned && assigned.id !== saleId) throw new Error('This physical unit already belongs to another sale.')
-      await db.sales.update(saleId, { unitId })
+      await db.sales.update(saleId, { unitId, activeUnitId: unitId })
       await db.historicalReviews.put(reviewDecision.parse({ id: reviewId, match: 'resolved', saleId, unitId }))
     })
   }
@@ -150,10 +150,10 @@ export function createReviewedPosting(database: ReturnType<typeof createLedger>,
         throw new Error('This reference is already associated with a unit.')
       }
       const purchase = await db.purchases.get(unitId)
-      if (!purchase?.historical || (row.kind === 'purchase' && purchase.historical.rowId !== row.id)) {
+      if (!purchase?.historical || purchase.voided || (row.kind === 'purchase' && purchase.historical.rowId !== row.id)) {
         throw new Error('Select a posted historical purchase.')
       }
-      if (await db.sales.get({ unitId })) throw new Error('This physical unit has already been sold.')
+      if (await db.sales.get({ activeUnitId: unitId })) throw new Error('This physical unit has already been sold.')
       await db.purchases.update(unitId, { unverified: false })
       await db.historicalReviews.put(reviewDecision.parse({ id: reviewId, match: 'resolved', unitId }))
     })

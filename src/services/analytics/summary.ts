@@ -6,9 +6,9 @@ export function summarize({ purchases, sales, expenses }: Snapshot, start = '', 
   const units = new Map(purchases.map((unit) => [unit.id, unit]))
   const completed = sales.filter(completedSale)
   const saleByUnit = new Map(completed.flatMap((sale) => sale.unitId ? [[sale.unitId, sale] as const] : []))
-  const available = purchases.filter((unit) => !unit.unverified && !saleByUnit.has(unit.id))
+  const available = purchases.filter((unit) => !unit.voided && !unit.unverified && !saleByUnit.has(unit.id))
   const periodSales = completed.filter((sale) => inPeriod(sale.date))
-  const periodPurchases = purchases.filter((purchase) => inPeriod(purchase.date))
+  const periodPurchases = purchases.filter((purchase) => !purchase.voided && inPeriod(purchase.date))
 
   let revenue = 0n
   let matchedRevenue = 0n
@@ -28,9 +28,9 @@ export function summarize({ purchases, sales, expenses }: Snapshot, start = '', 
   }
 
   const matchedSaleIds = new Set(completed.filter((sale) => sale.unitId).map((sale) => sale.id))
-  const direct = expenses.filter((expense) => expense.directSaleId && matchedSaleIds.has(expense.directSaleId) && inPeriod(expense.date))
+  const direct = expenses.filter((expense) => !expense.voided && expense.directSaleId && matchedSaleIds.has(expense.directSaleId) && inPeriod(expense.date))
     .reduce((total, expense) => total + BigInt(expense.amount), 0n)
-  const operating = expenses.filter((expense) => !expense.directSaleId && inPeriod(expense.date))
+  const operating = expenses.filter((expense) => !expense.voided && !expense.directSaleId && inPeriod(expense.date))
     .reduce((total, expense) => total + BigInt(expense.amount), 0n)
   const gross = matchedRevenue - cogs
   return {

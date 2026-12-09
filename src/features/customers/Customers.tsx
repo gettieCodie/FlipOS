@@ -3,7 +3,7 @@ import { Search, UserRoundPlus } from 'lucide-react'
 import { ZodError } from 'zod'
 import { customerWorkspace, type CustomerWorkspace } from '../../database/customer-workspace'
 import type { Customer, Request } from '../../domain/customers'
-import { php, manilaDate, type Purchase } from '../../domain/records'
+import { php, manilaDate, completedSale, type Sale, type Purchase } from '../../domain/records'
 import { RecordDrawer } from '../records/RecordDrawer'
 import { compatibleStock } from './demand'
 
@@ -17,14 +17,16 @@ function parseBudget(value: string) {
 const pesos = (amount?: number | null) => amount == null ? '' : (amount / 100).toFixed(2)
 type Editor = { kind: 'customer'; customer?: Customer } | { kind: 'request'; customer: Customer; request?: Request }
 
-export function Customers({ workspace, available, customerId }: {
-  workspace: CustomerWorkspace; available: Purchase[]; customerId: string | null
+export function Customers({ workspace, available, units, sales, customerId, onOpenSale }: {
+  workspace: CustomerWorkspace; available: Purchase[]; units: Purchase[]; sales: Sale[]; customerId: string | null; onOpenSale: (id: string) => void
 }) {
   const [query, setQuery] = useState('')
   const [editor, setEditor] = useState<Editor>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [draft, setDraft] = useState<Request>()
+  const unitNames = new Map(units.map((unit) => [unit.id, unit.name]))
+  const completed = sales.filter(completedSale)
   const visible = workspace.customers.filter((customer) => (!customerId || customer.id === customerId) &&
     [customer.name, customer.platform].some((value) => value.toLowerCase().includes(query.trim().toLowerCase())))
 
@@ -81,6 +83,13 @@ export function Customers({ workspace, available, customerId }: {
         {customer.contact && <p>Contact: {customer.contact}</p>}
         {customer.preferences && <p>Preferences: {customer.preferences}</p>}
         {customer.notes && <p className="whitespace-pre-wrap break-words">{customer.notes}</p>}
+        <details>
+          <summary>Purchase history ({completed.filter((sale) => sale.customerId === customer.id).length})</summary>
+          <ul className="record-list">{completed.filter((sale) => sale.customerId === customer.id).map((sale) => <li key={sale.id}>
+            <span>{sale.name ?? unitNames.get(sale.unitId ?? '') ?? 'Completed sale'} / {sale.date} / {php(sale.price)}</span>
+            <button className="secondary" type="button" onClick={() => onOpenSale(sale.id)}>View sale</button>
+          </li>)}</ul>
+        </details>
         <ul className="record-list">{workspace.requests.filter((request) => request.customerId === customer.id).map((request) => {
           const stock = compatibleStock(request, available)
           return <li key={request.id} className="flex-wrap"><div className="min-w-0">
@@ -89,8 +98,10 @@ export function Customers({ workspace, available, customerId }: {
             {(request.min !== null || request.max !== null) && <small>Budget: {request.min === null ? 'No minimum' : php(request.min)} – {request.max === null ? 'No maximum' : php(request.max)}</small>}
             {request.condition && <small>Preferred condition: {request.condition}</small>}
             {!!stock.length && <details><summary>{stock.length} possible stock matches</summary>
-              <p>Matched by product or model and preferred brand. Verify condition and asking price independently.</p>
-              <ul>{stock.map((unit) => <li key={unit.id}>{unit.name} · Unit {unit.id.slice(0, 8)}</li>)}</ul>
+              <p>Matches use product or model, preferred brand, and any recorded asking price. Verify condition separately.</p>
+              <ul>{stock.map((unit) => <li key={unit.id}>{unit.name} · Unit {unit.id.slice(0, 8)}
+                <small>{unit.askingPrice === undefined ? 'Asking price unknown; budget not verified' :
+                  php(unit.askingPrice) + (request.min !== null || request.max !== null ? ' / Within recorded budget' : ' / Asking price')}</small></li>)}</ul>
             </details>}
           </div><div className="flex flex-wrap gap-2">
             <button className="secondary" type="button" onClick={() => open({ kind: 'request', customer, request })}>Edit request</button>

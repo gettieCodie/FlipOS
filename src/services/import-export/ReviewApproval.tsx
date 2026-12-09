@@ -15,8 +15,8 @@ export function ReviewApproval({ row, records, onClose, onPosted }: {
   const [outcome, setOutcome] = useState(row.outcome ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const sold = new Set(records.sales.map((sale) => sale.unitId))
-  const units = records.purchases.filter((unit) => row.date && unit.date <= row.date && !sold.has(unit.id))
+  const sold = new Set(records.sales.filter(completedSale).map((sale) => sale.unitId))
+  const units = records.purchases.filter((unit) => !unit.voided && row.date && unit.date <= row.date && !sold.has(unit.id))
   const sales = records.sales.filter(completedSale).filter((sale) => row.date && sale.date <= row.date)
   const names = new Map(records.purchases.map((unit) => [unit.id, unit.name]))
 

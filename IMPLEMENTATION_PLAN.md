@@ -6,7 +6,7 @@
 4. **Milestone C: Business intelligence — partially implemented:** database-driven reporting and local workbook staging with duplicate and reconciliation checks. Review Center supports bulk approval, individual corrections, revision exclusion, and explicit matching of posted historical sales. Verify mappings and historical financial regression targets using an authorized sanitized sample.
 5. **Milestone D: Recovery and release — partially implemented:** production offline shell and encrypted ledger backups. Verify real phones, service-worker updates, configured Access identity and recovery exercises; extend recovery to the separate historical queue. Add audited corrections, payment tracking, and remaining modules as separate slices.
 
-6. **Customers and reminders - initial slice implemented:** local profiles, product requests, available-stock suggestions, manual follow-ups, and dated tasks. Purchase-history links, price-aware matching, and scheduled automation remain separate phases.
+6. **Customers and reminders - initial slice implemented:** local profiles, product requests, available-stock suggestions, manual follow-ups, dated tasks, and explicit links from completed sales to customer purchase histories. Explicit asking prices support budget-aware matching. In-app inventory aging reminders are implemented. Daily business check-ins are implemented. Weekly business briefings are implemented. In-app backup recency reminders are implemented. Reminders flags incomplete posted records. Posted purchase-cost and completed-sale detail corrections now preserve an audit trail. Audited voids now reverse erroneous ledger entries and release verified stock. Refunds and actual returns still need a separate workflow.
 
 ## Architecture decisions
 
